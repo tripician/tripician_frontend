@@ -4,6 +4,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { issueBillingPath, paymentNotice, type PaymentFixAction } from './paymentIssue';
 import { usePaymentFix } from './usePaymentFix';
+import { keptPriceLine, priceChangeQuestion } from './billingLabels';
 import type { PaymentIssue } from './types';
 
 interface PaymentIssueNoticeProps {
@@ -33,6 +34,8 @@ const PaymentIssueNotice: React.FC<PaymentIssueNoticeProps> = ({ issue, billingL
 
   const notice = paymentNotice(shown);
   const working = fix.busy !== null;
+  const kept = keptPriceLine(shown);
+  const question = fix.priceChange ? priceChangeQuestion(fix.priceChange) : null;
   const start = (action: PaymentFixAction) => {
     setHeld(shown);
     void fix.run(action, shown);
@@ -55,6 +58,30 @@ const PaymentIssueNotice: React.FC<PaymentIssueNoticeProps> = ({ issue, billingL
     );
   }
 
+  // §10.2: the previous price can't be kept, so nothing is charged until the person agrees to today's.
+  if (question) {
+    return (
+      <Box role="region" aria-labelledby={titleId} sx={[box, ...(Array.isArray(sx) ? sx : [sx])]}>
+        <Typography id={titleId} sx={{ fontWeight: 700, fontSize: '0.95rem', color: 'text.primary' }}>{question.title}</Typography>
+        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5, maxWidth: 600 }}>{question.body}</Typography>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25, mt: 2 }}>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={() => void fix.acceptNewPrice()}
+            disabled={working}
+            sx={{ textTransform: 'none', fontWeight: 700 }}
+          >
+            {working ? 'Opening' : question.confirm}
+          </Button>
+          <Button variant="outlined" color="inherit" onClick={fix.declineNewPrice} disabled={working} sx={{ textTransform: 'none' }}>
+            {question.decline}
+          </Button>
+        </Box>
+      </Box>
+    );
+  }
+
   return (
     <Box role="region" aria-labelledby={titleId} sx={[box, ...(Array.isArray(sx) ? sx : [sx])]}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25 }}>
@@ -64,6 +91,7 @@ const PaymentIssueNotice: React.FC<PaymentIssueNoticeProps> = ({ issue, billingL
         <Box sx={{ minWidth: 0 }}>
           <Typography id={titleId} sx={{ fontWeight: 700, fontSize: '0.95rem', color: 'text.primary' }}>{notice.title}</Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5, maxWidth: 600 }}>{notice.body}</Typography>
+          {kept && <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5, maxWidth: 600 }}>{kept}</Typography>}
         </Box>
       </Box>
 

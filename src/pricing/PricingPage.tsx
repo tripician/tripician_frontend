@@ -27,6 +27,7 @@ import { CARD_SAVING_NOTE } from './billingCopy';
 import { waitForPlan } from './planActivation';
 import { approximateLabel, conversionNote, regionOf, visitorCurrency, type DisplayRates } from './localPrice';
 import { formatMoney, type Plan, type PlanId, type PlanSale } from './types';
+import { isGooglePlay, manageInGooglePlayUrl, PRO_THROUGH_GOOGLE_PLAY } from '../billing/billingLabels';
 import PaymentIssueNotice from '../billing/PaymentIssueNotice';
 import {
   notifyBillingChanged, refreshPaymentIssues, useBillingRefresh, usePaymentIssues,
@@ -52,6 +53,13 @@ const PITCH: Record<PlanId, string> = {
 /** Free on every plan, said out loud on every card. */
 const ALWAYS_FREE = ['Trip planning', 'Advanced planning', 'After Story'];
 
+/** A checkout refused because the person already has Pro through Google Play (§9.6): link to where it is managed. */
+function refusedForGooglePlay(source: unknown): boolean {
+  const response = (source as { response?: { status?: number; data?: unknown } })?.response;
+  const body = response?.data as { code?: unknown; provider?: unknown } | undefined;
+  return response?.status === 409 && body?.code === 'ALREADY_SUBSCRIBED' && body?.provider === 'google_play';
+}
+
 /** The server's own words for why it said no. Refusals arrive as `message` or `error`, from a thrown axios error or a plain response. */
 function refusalMessage(source: unknown): string | undefined {
   const body = (source as { response?: { data?: unknown }; data?: unknown })?.response?.data
@@ -70,6 +78,8 @@ const PricingPage: React.FC = () => {
   const [sale, setSale] = React.useState<PlanSale | null>(null);
   const [rates, setRates] = React.useState<DisplayRates | null>(null);
   const [myPlanId, setMyPlanId] = React.useState<PlanId | null>(null);
+  // Pro bought in the Android app is billed by Google Play: the Pro button says so instead of selling it again (§9.5).
+  const [playManageUrl, setPlayManageUrl] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
 
   React.useEffect(() => {
@@ -94,6 +104,14 @@ const PricingPage: React.FC = () => {
     apiServices.getMyPlan(token)
       .then((resp) => { if (!cancelled) setMyPlanId(resp.data?.planId ?? null); })
       .catch(() => { if (!cancelled) setMyPlanId(null); });
+    // An older server says nothing about Google Play, and then the page is as it was.
+    apiServices.getMySubscription(token)
+      .then((resp) => {
+        if (cancelled) return;
+        const state = resp.data;
+        setPlayManageUrl(isGooglePlay(state) && state?.planId === 'pro' ? manageInGooglePlayUrl(state) : null);
+      })
+      .catch(() => { if (!cancelled) setPlayManageUrl(null); });
     return () => { cancelled = true; };
   }, [token, billingChanged]);
 
@@ -112,8 +130,8 @@ const PricingPage: React.FC = () => {
 
   const [subscribing, setSubscribing] = React.useState<PlanId | null>(null);
   // One message at a time: a declined card and a later success must never sit side by side.
-  const [outcome, setOutcome] = React.useState<{ tone: 'error' | 'info'; text: string } | null>(null);
-  const fail = (text: string) => setOutcome({ tone: 'error', text });
+  const [outcome, setOutcome] = React.useState<{ tone: 'error' | 'info'; text: string; manageUrl?: string } | null>(null);
+  const fail = (text: string, manageUrl?: string) => setOutcome({ tone: 'error', text, manageUrl });
 
   // A payment is confirmed after the sheet closes, so nothing may navigate once the buyer has left this page.
   const onPage = React.useRef(true);
@@ -180,7 +198,10 @@ const PricingPage: React.FC = () => {
       });
     } catch (err) {
       // Refusals are 400s, so they land here. Saying "try again" threw away the reason the server wrote.
-      fail(refusalMessage(err) ?? 'We could not start that subscription. Please try again.');
+      fail(
+        refusalMessage(err) ?? 'We could not start that subscription. Please try again.',
+        refusedForGooglePlay(err) ? (playManageUrl ?? manageInGooglePlayUrl(null)) : undefined,
+      );
     } finally {
       setSubscribing(null);
     }
@@ -234,6 +255,7 @@ const PricingPage: React.FC = () => {
               local={local}
               rates={rates}
               current={myPlanId === plan.planId}
+              lockedLabel={plan.planId === 'pro' && playManageUrl ? PRO_THROUGH_GOOGLE_PLAY : null}
               busy={subscribing === plan.planId}
               onChoose={() => void subscribe(plan)}
             />
@@ -253,6 +275,20 @@ const PricingPage: React.FC = () => {
             sx={{ mt: 2, color: outcome.tone === 'error' ? 'error.main' : 'text.secondary' }}
           >
             {outcome.text}
+            {outcome.manageUrl && (
+              <>
+                {' '}
+                <Box
+                  component="a"
+                  href={outcome.manageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  sx={{ color: 'primary.main', fontWeight: 600 }}
+                >
+                  Manage in Google Play
+                </Box>
+              </>
+            )}
           </Typography>
         )}
 
@@ -287,9 +323,11 @@ const PlanCard: React.FC<{
   local: string | null;
   rates: DisplayRates | null;
   current: boolean;
+  /** Shown on a switched-off button instead of the usual words, e.g. Pro billed by Google Play (§9.5). */
+  lockedLabel?: string | null;
   busy: boolean;
   onChoose: () => void;
-}> = ({ plan, sale, billing, local, rates, current, busy, onChoose }) => {
+}> = ({ plan, sale, billing, local, rates, current, lockedLabel = null, busy, onChoose }) => {
   const theme = useTheme();
   const free = plan.monthlyPrice === 0;
   const price = billing === 'annual' ? plan.annualPrice : plan.monthlyPrice;
@@ -369,11 +407,12 @@ const PlanCard: React.FC<{
       {/* A plan that is coming soon stays on show, with its button switched off rather than removed. */}
       <Button
         variant={plan.planId === 'pro' ? 'contained' : 'outlined'}
-        disabled={current || free || busy || !!plan.comingSoon}
+        disabled={current || free || busy || !!plan.comingSoon || lockedLabel !== null}
         onClick={onChoose}
         sx={{ borderRadius: '12px', mt: 3 }}
       >
         {busy ? 'Opening'
+          : lockedLabel ? lockedLabel
           : current ? 'Your plan'
           : free ? 'Included'
           : plan.comingSoon ? 'Coming soon'

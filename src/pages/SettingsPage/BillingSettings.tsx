@@ -18,9 +18,11 @@ import {
   fileDay,
   formatDay,
   formatRupees,
+  googlePlayStatusSentence,
   groupPaymentFailing,
   groupStatusLabel,
   isFailedPayment,
+  manageInGooglePlayUrl,
   missingHistoryNote,
   periodText,
   planStatusSentence,
@@ -228,6 +230,8 @@ const BillingSettings: React.FC = () => {
 
   // A failed renewal has no paid time left to keep, so cancelling stops the subscription itself.
   const failedPayment = isFailedPayment(summary.status);
+  // Billed through Google Play (§9): Google's words and Google's own page; nothing to cancel here.
+  const playSentence = googlePlayStatusSentence(summary);
 
   return (
     <Box sx={{ maxWidth: '100%' }}>
@@ -242,7 +246,7 @@ const BillingSettings: React.FC = () => {
           <Typography sx={introSx}>Where your plan stands, and what happens next.</Typography>
           <Typography sx={{ fontSize: '1.15rem', fontWeight: 700, color: 'text.primary' }}>{summary.planName}</Typography>
           <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary', mt: 0.75, maxWidth: 560 }}>
-            {planStatusSentence(summary)}
+            {playSentence ?? planStatusSentence(summary)}
           </Typography>
           {cancelNote && (
             <Typography role="status" sx={{ fontSize: '0.875rem', fontWeight: 600, color: 'text.primary', mt: 1.5, maxWidth: 560 }}>
@@ -251,7 +255,19 @@ const BillingSettings: React.FC = () => {
           )}
 
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mt: 2.5 }}>
-            {summary.canCancel && (
+            {playSentence && (
+              <Button
+                variant="outlined"
+                color="inherit"
+                component="a"
+                href={manageInGooglePlayUrl(summary)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Manage in Google Play
+              </Button>
+            )}
+            {summary.canCancel && !playSentence && (
               <Button variant="outlined" color="inherit" onClick={() => { setCancelNote(null); setCancelOpen(true); }}>
                 {failedPayment ? 'Cancel subscription' : 'Cancel renewal'}
               </Button>

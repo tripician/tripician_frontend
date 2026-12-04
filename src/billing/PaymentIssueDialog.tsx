@@ -12,6 +12,7 @@ import {
   type PaymentFixAction, type PaymentSnoozes,
 } from './paymentIssue';
 import { usePaymentFix } from './usePaymentFix';
+import { keptPriceLine, priceChangeQuestion } from './billingLabels';
 import type { PaymentIssue } from './types';
 
 /** How long after the app is up the popup waits, so it never lands on the first paint. */
@@ -83,6 +84,8 @@ const IssuePrompt: React.FC<{ subject: string | null }> = ({ subject }) => {
   };
 
   const opening = fix.busy === 'card' || fix.busy === 'pay';
+  const kept = keptPriceLine(issue);
+  const question = fix.priceChange ? priceChangeQuestion(fix.priceChange) : null;
 
   return (
     <Dialog
@@ -104,11 +107,33 @@ const IssuePrompt: React.FC<{ subject: string | null }> = ({ subject }) => {
             <Button variant="contained" onClick={close} autoFocus sx={{ textTransform: 'none', fontWeight: 700 }}>Close</Button>
           </DialogActions>
         </>
+      ) : question ? (
+        <>
+          {/* §10.2: the previous price can't be kept, so nothing is charged until the person agrees to today's. */}
+          <DialogTitle sx={{ pb: 1 }}>{question.title}</DialogTitle>
+          <DialogContent>
+            <Typography id={bodyId} variant="body2" sx={{ color: 'text.primary' }}>{question.body}</Typography>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+            <Button color="inherit" onClick={fix.declineNewPrice} sx={{ textTransform: 'none', mr: 'auto' }}>{question.decline}</Button>
+            <Button
+              variant="contained"
+              color="error"
+              onClick={() => void fix.acceptNewPrice()}
+              disabled={opening}
+              autoFocus
+              sx={{ textTransform: 'none', fontWeight: 700 }}
+            >
+              {opening ? 'Opening' : question.confirm}
+            </Button>
+          </DialogActions>
+        </>
       ) : (
         <>
           <DialogTitle sx={{ pb: 1 }}>{notice.title}</DialogTitle>
           <DialogContent>
             <Typography id={bodyId} variant="body2" sx={{ color: 'text.primary' }}>{notice.body}</Typography>
+            {kept && <Typography variant="body2" sx={{ color: 'text.primary', mt: 1 }}>{kept}</Typography>}
             {fix.error && (
               <Typography variant="body2" color="error" role="alert" sx={{ mt: 1.5 }}>{fix.error}</Typography>
             )}

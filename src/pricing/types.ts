@@ -1,5 +1,5 @@
 import type { DisplayRates } from './localPrice';
-import type { PaymentIssueKind } from '../billing/types';
+import type { BillingProviderFields, PaymentIssueKind } from '../billing/types';
 
 export type PlanId = 'basic' | 'pro' | 'club' | 'business';
 
@@ -84,7 +84,7 @@ export type PlanStatus =
  * The server leaves nulls out, and an older one sends none of the payment-failure
  * fields, so everything optional here may be absent rather than null.
  */
-export interface SubscriptionState {
+export interface SubscriptionState extends BillingProviderFields {
   /** The plan in force: Basic once the subscription stops granting. */
   planId: PlanId;
   status: PlanStatus;

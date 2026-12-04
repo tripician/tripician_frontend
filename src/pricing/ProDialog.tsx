@@ -93,11 +93,14 @@ const ProDialog: React.FC<ProDialogProps> = ({ open, onClose }) => {
   const planNote = onPro ? proPlanNote(mine) : null;
   // What they pay, for the period they pay it: an annual subscriber is never quoted the monthly price,
   // and a plan that will not renew, or whose renewal failed, is quoted no price at all.
+  // 3.2.0 servers say what this subscriber actually pays (a kept older price, or Google Play's yearly plan).
+  const annual = mine?.cycle ? mine.cycle !== 'monthly' : mine?.annual;
+  const ownPrice = onPro && mine?.price != null && mine.price > 0 ? mine.price : null;
   const priceClause = !current ? ''
     : current.monthlyPrice === 0 ? ', which is free'
     : planNote ? ''
-    : mine?.annual ? `, at ${formatMoney(current.annualPrice, currency)} a year`
-    : `, at ${formatMoney(current.monthlyPrice, currency)} a month`;
+    : annual ? `, at ${formatMoney(ownPrice ?? current.annualPrice, currency)} a year`
+    : `, at ${formatMoney(ownPrice ?? current.monthlyPrice, currency)} a month`;
   // On Pro, the thing worth explaining is Business. Otherwise it is Pro itself.
   const target = onPro ? business : pro;
   const upgrade = target ? planUpgrade(current, target) : [];

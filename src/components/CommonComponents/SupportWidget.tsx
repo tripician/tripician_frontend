@@ -35,10 +35,8 @@ import NewReleasesOutlinedIcon from '@mui/icons-material/NewReleasesOutlined';
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded';
 import VerifiedRoundedIcon from '@mui/icons-material/VerifiedRounded';
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
-import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
-import ForumRoundedIcon from '@mui/icons-material/ForumRounded';
-import FlagRoundedIcon from '@mui/icons-material/FlagRounded';
-import ShieldRoundedIcon from '@mui/icons-material/ShieldRounded';
+import AndroidRoundedIcon from '@mui/icons-material/AndroidRounded';
+import PriceCheckRoundedIcon from '@mui/icons-material/PriceCheckRounded';
 import { onFeedbackPromptRequested, markFeedbackPromptShown } from '../../utils/feedbackPrompt';
 import FeedbackDialog from './FeedbackDialog';
 
@@ -117,16 +115,16 @@ const SupportWidget: React.FC<SupportWidgetProps> = ({ commandBar = 'none' }) =>
    * stamped with. 3.1.0 replaced the 3.0.0 list (Intelligence before sign-up,
    * stories in search, replies in the feed, live co-editing, joining checks);
    * 3.2.0 replaced the 3.1.0 one (encrypted chats, photography posts,
-   * Intelligence showing its thinking, the profile portfolio, story prompts).
+   * Intelligence showing its thinking, the profile portfolio, story prompts);
+   * 3.3.0 replaced the 3.2.0 one (posts in search, comment replies, past-country
+   * stamps, the child-safety report reason, billing help answers).
    *
    * Every line points at something that shipped. Nothing here is a plan.
+   * 3.3.0 wording approved by the owner (1 Dec 2026) with the billing messages for app 1.3.0.
    */
   const updateItems = [
-    { icon: <SearchRoundedIcon fontSize="small" />, text: "Search finds posts too - a place, a word or a #tag now brings up travellers' posts alongside people, plans and stories." },
-    { icon: <ForumRoundedIcon fontSize="small" />, text: "Reply to any comment on the Wall, and hide, block, report or delete from each comment's own menu." },
-    { icon: <FlagRoundedIcon fontSize="small" />, text: 'Add countries you visited before Tripician - send a photo from the trip, and once it is checked the country joins your travel stamps.' },
-    { icon: <ShieldRoundedIcon fontSize="small" />, text: 'Child safety - "a minor at risk" is now its own reason whenever you report something, and our Child Safety Standards have their own page.' },
-    { icon: <HelpOutlineRoundedIcon fontSize="small" />, text: 'Help center answers on cancelling Tripician Pro and on payments that did not go through.' },
+    { icon: <AndroidRoundedIcon fontSize="small" />, text: 'Tripician Pro bought in the Android app through Google Play now shows in Billing, with a link to manage it in Google Play.' },
+    { icon: <PriceCheckRoundedIcon fontSize="small" />, text: 'Paying again after a failed renewal keeps the price you were paying. If that price is no longer available, we ask before charging anything.' },
   ];
 
   const closeMenu = () => setAnchorEl(null);

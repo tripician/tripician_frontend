@@ -28,11 +28,19 @@ if (typeof window !== 'undefined') {
   console.log('[apiServices] Using API_BASE_URL =>', API_BASE_URL);
 }
 
+/**
+ * Says which client is calling, so the server can tell the website from an app (payments
+ * plan §2.3). The server also checks the Origin; this header alone never unlocks anything.
+ */
+export const CLIENT_HEADER = 'X-Tripician-Client';
+export const CLIENT_ID = `web/${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'unknown'}`;
+
 // Create axios instance
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
+    [CLIENT_HEADER]: CLIENT_ID,
   },
 });
 
@@ -610,8 +618,10 @@ export const apiServices = {
     }),
 
   // After a renewal payment failed: pay again as a fresh subscription (any method), the same plan and period.
-  retrySubscription: (token: string, organizationId?: string) =>
-    apiClient.post<SubscriptionIntent>('/api/subscriptions/retry', { organizationId }, {
+  // It keeps the subscriber's own price where it can; otherwise the server answers 409
+  // PRICE_CONFIRMATION_REQUIRED, and only a second call with confirmNewPrice charges today's price (D1).
+  retrySubscription: (token: string, organizationId?: string, confirmNewPrice = false) =>
+    apiClient.post<SubscriptionIntent>('/api/subscriptions/retry', { organizationId, confirmNewPrice }, {
       headers: { Authorization: `Bearer ${token}` }
     }),
 

@@ -28,7 +28,7 @@ const summary = (overrides: Partial<BillingSummary> = {}): BillingSummary => ({
   renewsAt: '2026-11-05T00:00:00Z',
   annual: false,
   canCancel: true,
-  nextChargeAmount: 74.5,
+  nextChargeAmount: 149,
   currency: 'INR',
   paymentIssue: false,
   groups: [],
@@ -41,7 +41,7 @@ const item = (overrides: Partial<BillingItem> = {}): BillingItem => ({
   description: 'Tripician Pro, billed monthly',
   periodStart: '2026-10-05T00:00:00Z',
   periodEnd: '2026-11-05T00:00:00Z',
-  amount: 74.5,
+  amount: 149,
   currency: 'INR',
   status: 'paid',
   failureReason: null,
@@ -53,7 +53,7 @@ const item = (overrides: Partial<BillingItem> = {}): BillingItem => ({
 
 describe('formatRupees', () => {
   it('shows paise, always, in the Indian style', () => {
-    expect(formatRupees(74.5, 'INR')).toBe('₹74.50');
+    expect(formatRupees(99.5, 'INR')).toBe('₹99.50');
     expect(formatRupees(1299, 'INR')).toBe('₹1,299.00');
     expect(formatRupees(14999, 'INR')).toBe('₹14,999.00');
   });
@@ -116,7 +116,7 @@ const lapsed = (overrides: Partial<BillingSummary> = {}): BillingSummary => summ
 
 describe('planStatusSentence', () => {
   it('says when an active plan renews and what it will charge', () => {
-    expect(planStatusSentence(summary(), NOW)).toBe('Renews on 5 Nov 2026 for ₹74.50.');
+    expect(planStatusSentence(summary(), NOW)).toBe('Renews on 5 Nov 2026 for ₹149.00.');
   });
 
   it('falls back to the date alone when no amount is known', () => {

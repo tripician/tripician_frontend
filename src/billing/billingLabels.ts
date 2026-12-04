@@ -1,4 +1,5 @@
-import type { BillingItem, BillingItemStatus, BillingSummary, PaymentIssueKind } from './types';
+import type { BillingItem, BillingItemStatus, BillingProviderFields, BillingSummary, PaymentIssueKind } from './types';
+import { formatMoney } from '../pricing/types';
 
 // Billing is shown to the paisa, because it is the figure an accountant or a bank will check.
 export function formatRupees(amount: number, currency: string): string {
@@ -154,7 +155,106 @@ export function fileDay(iso: string): string {
 /** Shown only when nothing is listed on a paid plan, so a missing charge is never hidden. */
 export function missingHistoryNote(summary: BillingSummary, itemCount: number): string | null {
   if (itemCount > 0 || summary.planId === 'basic') return null;
+  // Google Play keeps its own receipts; Tripician lists none for Play purchases. Message 9.8 (approved 1 Dec 2026).
+  if (isGooglePlay(summary)) return 'Purchases made through Google Play are listed in Google Play, which sends their receipts.';
   return 'Payments appear here once Tripician receives Razorpay confirmation. If a charge is missing, email support@tripician.com.';
+}
+
+// ── Google Play subscribers on the website (customer messages §9) ─────────────────────────────
+
+/** Google Play's own subscriptions page, for when the server sent no link. */
+export const GOOGLE_PLAY_SUBSCRIPTIONS_URL = 'https://play.google.com/store/account/subscriptions';
+
+/** The plan is billed through Google Play. An older server never says so, and then nothing changes. */
+export function isGooglePlay(state: Pick<BillingProviderFields, 'provider'> | null | undefined): boolean {
+  return state?.provider === 'google_play';
+}
+
+/** Where "Manage in Google Play" goes: the server's link when it is Google Play's own, otherwise Play's subscriptions page. */
+export function manageInGooglePlayUrl(state: Pick<BillingProviderFields, 'manage'> | null | undefined): string {
+  const url = state?.manage?.url;
+  return typeof url === 'string' && url.startsWith('https://play.google.com/') ? url : GOOGLE_PLAY_SUBSCRIPTIONS_URL;
+}
+
+/** "Monthly" or "Yearly" on a label, or null when the server didn't say. */
+export function cycleLabel(cycle: string | null | undefined): string | null {
+  if (cycle === 'monthly') return 'Monthly';
+  if (cycle === 'annual' || cycle === 'yearly') return 'Yearly';
+  return null;
+}
+
+/** "a month" or "a year" in a sentence. */
+export function cyclePhrase(annual: boolean): string {
+  return annual ? 'a year' : 'a month';
+}
+
+type PlayState = Pick<BillingSummary, 'status' | 'renewsAt'> & Pick<BillingProviderFields, 'provider' | 'cycle' | 'accessEndsAt'>;
+
+/**
+ * Where a Google Play subscription stands, word for word from §9.1–9.4, or null when none of
+ * those applies (not Google Play, or the plan has already ended) and the usual sentence is right.
+ */
+export function googlePlayStatusSentence(state: PlayState, now: Date = new Date()): string | null {
+  if (!isGooglePlay(state)) return null;
+  const endsAt = state.accessEndsAt ?? state.renewsAt;
+  const future = endsAt != null && new Date(endsAt) > now ? knownDay(endsAt) : null;
+
+  switch (state.status) {
+    case 'active': {
+      const cycle = cycleLabel(state.cycle);
+      const renews = knownDay(state.renewsAt);
+      const head = ['Tripician Pro', cycle, renews ? `Renews on ${renews}` : null].filter(Boolean).join(' · ');
+      return `${head}. Billed through Google Play.`;
+    }
+    case 'cancelled':
+      return future
+        ? `Renewal cancelled. Tripician Pro stays on until ${future}. You can renew any time in Google Play.`
+        : null;
+    case 'past_due':
+      return future
+        ? `Google Play couldn't take your last payment. Tripician Pro stays on until ${future}. Update your payment method in Google Play.`
+        : "Google Play couldn't take your last payment. Update your payment method in Google Play.";
+    case 'halted':
+      // On hold: Google doesn't say when the hold ends, so the date is given only when there is one ahead.
+      return future
+        ? `Tripician Pro is paused because Google Play couldn't take your payment. Update your payment method in Google Play by ${future} to get it back.`
+        : "Tripician Pro is paused because Google Play couldn't take your payment. Update your payment method in Google Play to restore your Pro access.";
+    default:
+      return null;
+  }
+}
+
+/** §9.5: the Pro button on the pricing page for someone who already has Pro through Google Play. */
+export const PRO_THROUGH_GOOGLE_PLAY = 'You have Pro through Google Play';
+
+/** §9.6: a website checkout refused because Google Play Pro is active. The server sends the same words. */
+export const ALREADY_PRO_THROUGH_GOOGLE_PLAY = 'You already have Tripician Pro through Google Play. Manage it in Google Play.';
+
+/**
+ * §10.1: said in the Pay again prompt when paying again keeps an older, lower price.
+ * Null when there is nothing to add (no record of the last price, or it is today's price).
+ */
+export function keptPriceLine(
+  issue: { lastPaidAmount?: number | null; amount?: number | null; currency: string; annual: boolean },
+): string | null {
+  const kept = issue.lastPaidAmount;
+  if (kept == null || kept <= 0 || issue.amount == null || kept >= issue.amount) return null;
+  return `You'll be charged ${formatMoney(kept, issue.currency)} ${cyclePhrase(issue.annual)}, the same price as before.`;
+}
+
+/** §10.2: asked when paying again cannot keep the previous price. */
+export function priceChangeQuestion(
+  change: { oldPrice?: number | null; newPrice: number; annual: boolean; currency: string },
+): { title: string; body: string; confirm: string; decline: string } {
+  const per = cyclePhrase(change.annual);
+  const next = formatMoney(change.newPrice, change.currency);
+  const previous = change.oldPrice != null && change.oldPrice > 0 ? ` (${formatMoney(change.oldPrice, change.currency)} ${per})` : '';
+  return {
+    title: "Your previous price isn't available",
+    body: `Your previous price${previous} is no longer available. Continue at ${next} ${per}?`,
+    confirm: `Continue at ${next}`,
+    decline: 'Not now',
+  };
 }
 
 /**

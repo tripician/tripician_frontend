@@ -17,12 +17,47 @@ export interface PaymentFix {
   message: string | null;
   /** Money went through here, so neither fix is offered again, whatever the list still says. */
   paid: boolean;
-  run: (action: PaymentFixAction, issue: PaymentIssue) => Promise<void>;
+  /**
+   * Paying again can't keep the subscriber's previous price (D1): the question to ask
+   * before anything is charged at today's price. Null otherwise.
+   */
+  priceChange: PriceChange | null;
+  run: (action: PaymentFixAction, issue: PaymentIssue, options?: { confirmNewPrice?: boolean }) => Promise<void>;
+  /** The person accepted today's price: pay again at it. */
+  acceptNewPrice: () => Promise<void>;
+  /** "Not now" on the price question: nothing is charged. */
+  declineNewPrice: () => void;
   /** Forgets this attempt. A payment already on its way still settles, but says nothing here. */
   reset: () => void;
 }
 
+/** What the server said when paying again can't keep the previous price (409 PRICE_CONFIRMATION_REQUIRED). */
+export interface PriceChange {
+  issue: PaymentIssue;
+  oldPrice: number | null;
+  newPrice: number;
+  annual: boolean;
+  currency: string;
+}
+
 const COULD_NOT_OPEN = 'That payment could not be opened. Please try again.';
+
+/** The price question from a refused pay-again, or null for any other refusal. */
+export function priceChangeFrom(err: unknown, issue: PaymentIssue): PriceChange | null {
+  const response = (err as { response?: { status?: number; data?: unknown } } | null)?.response;
+  const body = response?.data as
+    | { code?: unknown; oldPrice?: unknown; newPrice?: unknown; cycle?: unknown; currency?: unknown }
+    | null | undefined;
+  if (response?.status !== 409 || body?.code !== 'PRICE_CONFIRMATION_REQUIRED') return null;
+  if (typeof body.newPrice !== 'number' || body.newPrice <= 0) return null;
+  return {
+    issue,
+    oldPrice: typeof body.oldPrice === 'number' ? body.oldPrice : null,
+    newPrice: body.newPrice,
+    annual: body.cycle === 'annual' || body.cycle === 'yearly',
+    currency: typeof body.currency === 'string' && body.currency ? body.currency : issue.currency,
+  };
+}
 
 /**
  * Pays for a failed renewal, from the popup or the inline notice.
@@ -40,6 +75,7 @@ export function usePaymentFix(): PaymentFix {
   const [error, setError] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [paid, setPaid] = React.useState(false);
+  const [priceChange, setPriceChange] = React.useState<PriceChange | null>(null);
 
   // Bumped by every attempt and every reset: an older attempt's outcome is not this one's to say.
   const attempt = React.useRef(0);
@@ -75,12 +111,13 @@ export function usePaymentFix(): PaymentFix {
       : `Payment received. ${plan} turns back on as soon as Razorpay confirms it.`);
   };
 
-  const run = async (action: PaymentFixAction, issue: PaymentIssue) => {
+  const run = async (action: PaymentFixAction, issue: PaymentIssue, options: { confirmNewPrice?: boolean } = {}) => {
     if (!token || busy !== null) return;
     const mine = ++attempt.current;
     setBusy(action);
     setError(null);
     setMessage(null);
+    setPriceChange(null);
 
     try {
       if (!(await loadRazorpay())) {
@@ -91,7 +128,7 @@ export function usePaymentFix(): PaymentFix {
       const organizationId = issue.organizationId ?? undefined;
       const { data } = action === 'card'
         ? await apiServices.changeSubscriptionCard(token, organizationId)
-        : await apiServices.retrySubscription(token, organizationId);
+        : await apiServices.retrySubscription(token, organizationId, options.confirmNewPrice === true);
       // Put off or closed while the server answered: no sheet nobody asked for.
       if (!current(mine)) return;
       // A refusal is a 400 and lands in the catch; this is for a 2xx that still says no.
@@ -115,11 +152,26 @@ export function usePaymentFix(): PaymentFix {
         onFailed: (text) => { if (!done && current(mine)) setError(text); },
       });
     } catch (err) {
+      if (!current(mine)) return;
+      // The previous price can't be kept: ask first, never charge a new price silently (D1, §10.2).
+      const question = action === 'pay' ? priceChangeFrom(err, issue) : null;
+      if (question) setPriceChange(question);
       // A 404 from a server without these endpoints lands here too, as the plain line.
-      if (current(mine)) setError(serverMessage(err) ?? COULD_NOT_OPEN);
+      else setError(serverMessage(err) ?? COULD_NOT_OPEN);
     } finally {
       if (current(mine)) setBusy((now) => (now === 'settling' ? now : null));
     }
+  };
+
+  const acceptNewPrice = async () => {
+    const question = priceChange;
+    if (!question) return;
+    await run('pay', question.issue, { confirmNewPrice: true });
+  };
+
+  const declineNewPrice = () => {
+    setPriceChange(null);
+    setMessage('No payment was taken.');
   };
 
   const reset = () => {
@@ -128,7 +180,8 @@ export function usePaymentFix(): PaymentFix {
     setError(null);
     setMessage(null);
     setPaid(false);
+    setPriceChange(null);
   };
 
-  return { busy, error, message, paid, run, reset };
+  return { busy, error, message, paid, priceChange, run, acceptNewPrice, declineNewPrice, reset };
 }
