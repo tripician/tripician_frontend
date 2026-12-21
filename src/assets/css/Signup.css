@@ -117,3 +117,14 @@
   cursor: pointer;
   transition: background 0.2s;
 }
+
+/* The sign-up form's bot trap: out of sight and out of the tab order, but still
+   a field that form-filling bots find. Not display:none, which some bots skip. */
+.auth-trap {
+  position: absolute;
+  left: -10000px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
