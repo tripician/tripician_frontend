@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useAuth0 } from '@auth0/auth0-react';
 import '../../assets/css/Signin.css';
@@ -17,6 +17,7 @@ import { stashReturnTo } from '../../utils/pendingDraft';
 import { emailTakenFrom, type SignInMethod } from './emailTaken';
 import { fadeInLeft, fadeInRight, staggerContainer, staggerItem } from '../../utils/animations';
 import { validateSignupEmail } from '../../utils/emailValidation';
+import { botTrapFields } from './signupBotTraps';
 import Seo from '../../components/Seo';
 
 const GoogleSVG = () => (
@@ -47,6 +48,11 @@ const Signup = () => {
       password: '',
       confirmPassword: ''
     });
+
+    /** The hidden bot trap field: people never see it, so it stays empty. */
+    const [trap, setTrap] = useState('');
+    /** When the form appeared, for the backend's "sent too fast" check. */
+    const formOpenedAt = useRef(performance.now());
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -111,7 +117,8 @@ const Signup = () => {
           fname: formData.firstName,
           lname: formData.lastName,
           email: formData.email,
-          password: formData.password
+          password: formData.password,
+          ...botTrapFields(trap, formOpenedAt.current),
         };
 
         const response = await authAPI.signup(signupData);
@@ -384,6 +391,21 @@ const Signup = () => {
                 </button>
               </div>
             </motion.div>
+
+            {/* A trap for bots that fill every field: off-screen, out of the tab
+                order and hidden from screen readers, so people leave it empty. */}
+            <div className="auth-trap" aria-hidden="true">
+              <label htmlFor="signup-website">Website</label>
+              <input
+                id="signup-website"
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                value={trap}
+                onChange={(event) => setTrap(event.target.value)}
+              />
+            </div>
 
             <motion.button
               className="auth-btn auth-btn--primary"

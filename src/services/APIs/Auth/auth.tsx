@@ -5,6 +5,10 @@ interface SignupData {
   lname: string;
   email: string;
   password: string;
+  /** The form's hidden bot trap field; empty from a person. */
+  trap?: string;
+  /** How long the form was open before it was sent, in milliseconds. */
+  formOpenMs?: number;
 }
 
 interface SignInData {

@@ -1,23 +1,36 @@
 // Email validation shared across the auth flows.
 //
-// Two concerns:
+// Three concerns:
 //   1. Format  a light, practical email shape check (the HTML5 `type=email`
 //      constraint is not enforced consistently across submit paths).
-//   2. Disposable / throwaway providers  blocked at *registration* only, so
+//   2. Test and reserved domains  example.com, test.com, *.test and the like
+//      can never receive the sign-up code, so registration refuses them. Only
+//      the local dev server lets the team sign up with them, as the backend
+//      does in development (EmailValidation.AllowTestDomainSignUp).
+//   3. Disposable / throwaway providers  blocked at *registration* only, so
 //      accounts map to reachable inboxes. Login / forgot-password intentionally
 //      skip the block so anyone who registered before the rule keeps access.
 //
-// `test.com` and `dev.com` are always allowed (allowlist wins over blocklist)
-// so the team can keep signing up in any environment. This mirrors the
-// authoritative backend check in appsettings.json > EmailValidation.
+// This mirrors the authoritative backend check in appsettings.json >
+// EmailValidation, which also asks DNS whether the domain takes mail at all.
 
 export interface EmailValidationResult {
   valid: boolean;
   error?: string;
 }
 
-// Always-allowed domains  checked BEFORE the blocklist (allowlist wins).
+// The team's test domains: real logins on a dev server, never in production.
 export const ALLOWED_TEST_DOMAINS = ['test.com', 'dev.com'];
+
+// Names set aside so they never reach a real mailbox (RFC 2606, 6761, 8375):
+// placeholder addresses like you@example.com end up here.
+export const RESERVED_DOMAINS = ['example.com', 'example.net', 'example.org', 'home.arpa'];
+
+// Top-level names that are reserved or private, so never on the public internet.
+export const RESERVED_TOP_LEVELS = ['test', 'example', 'invalid', 'localhost', 'local', 'internal'];
+
+export const NO_MAIL_ERROR =
+  "That email address can't receive mail. Please use one you can open: we'll send a code to it.";
 
 // Curated list of the most common disposable / temp-mail providers. Kept in
 // sync with backend appsettings.json > EmailValidation.BlockedDomains.
@@ -51,6 +64,11 @@ function getDomain(email: string): string {
   return email.trim().toLowerCase().split('@')[1] ?? '';
 }
 
+/** The domain itself or any subdomain of it, so "mail.yopmail.com" counts as "yopmail.com". */
+function domainMatches(domain: string, listed: string): boolean {
+  return domain === listed || domain.endsWith(`.${listed}`);
+}
+
 /** Format-only check. Used by every auth form. */
 export function validateEmailFormat(email: string): EmailValidationResult {
   const trimmed = email.trim();
@@ -59,18 +77,38 @@ export function validateEmailFormat(email: string): EmailValidationResult {
   return { valid: true };
 }
 
-/** True when the email uses a known disposable provider (allowlist wins). */
+/** True for the team's test domains and the reserved names that never take mail. */
+export function isTestOrReservedEmail(email: string): boolean {
+  const domain = getDomain(email);
+  if (!domain) return false;
+  return !domain.includes('.')
+    || RESERVED_TOP_LEVELS.some((tld) => domain.endsWith(`.${tld}`))
+    || RESERVED_DOMAINS.some((d) => domainMatches(domain, d))
+    || ALLOWED_TEST_DOMAINS.some((d) => domainMatches(domain, d));
+}
+
+/** True when the email uses a known disposable provider or one of its subdomains. */
 export function isDisposableEmail(email: string): boolean {
   const domain = getDomain(email);
   if (!domain) return false;
-  if (ALLOWED_TEST_DOMAINS.includes(domain)) return false;
-  return BLOCKED_EMAIL_DOMAINS.includes(domain);
+  return BLOCKED_EMAIL_DOMAINS.some((d) => domainMatches(domain, d));
 }
 
-/** Registration check: format + disposable-domain block. */
-export function validateSignupEmail(email: string): EmailValidationResult {
+export interface SignupEmailOptions {
+  /** Let test and reserved domains through: the local dev server only. */
+  allowTestDomains?: boolean;
+}
+
+/** Registration check: format, test/reserved domains, then disposable providers. */
+export function validateSignupEmail(
+  email: string,
+  { allowTestDomains = import.meta.env.DEV }: SignupEmailOptions = {},
+): EmailValidationResult {
   const format = validateEmailFormat(email);
   if (!format.valid) return format;
+  if (isTestOrReservedEmail(email)) {
+    return allowTestDomains ? { valid: true } : { valid: false, error: NO_MAIL_ERROR };
+  }
   if (isDisposableEmail(email)) {
     return {
       valid: false,
